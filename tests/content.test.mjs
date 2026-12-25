@@ -139,6 +139,7 @@ test('capture restores subtitle masking and temporarily hides supported danmaku 
     iqiyi: '#pcaBarrageContainer',
     youku: '#ykPlayer .barrage-container',
     tencent: '#magicdanmaku-iframe-wrapper',
+    youtube: '.html5-video-player canvas#yt-danmaku-player-layer',
   })) {
     const withDanmaku = await send({ type: 'prepare', platform, settings: { hideDanmaku: false } });
     assert.ok(withDanmaku.ok);
@@ -148,8 +149,9 @@ test('capture restores subtitle masking and temporarily hides supported danmaku 
     const withoutDanmaku = await send({ type: 'prepare', platform, settings: { hideDanmaku: true } });
     assert.ok(withoutDanmaku.ok);
     assert.ok(document.documentElement.child.textContent.includes(selector));
+    if (platform === 'tencent') assert.match(document.documentElement.child.textContent, /plugin_ctrl_txp_bottom/);
     assert.match(document.documentElement.child.textContent, /visibility:hidden!important/);
-    assert.doesNotMatch(document.documentElement.child.textContent, /pcaSubtitleContainer|caption-window/);
+    assert.doesNotMatch(document.documentElement.child.textContent, /pcaSubtitleContainer|caption-window|ytd-live-chat-frame/);
     await send({ type: 'restore', token: withoutDanmaku.data.token });
     assert.equal(document.documentElement.child, null);
   }

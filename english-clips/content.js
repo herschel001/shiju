@@ -12,6 +12,7 @@
   const playerControls = {
     bilibili: '.bpx-player-control-wrap,.bpx-player-top-wrap,.bpx-player-toast-wrap,.bpx-player-state-wrap,.bpx-player-progress,.bilibili-player-video-control-wrap,.bilibili-player-video-top',
     youku: '.kui-dashboard-bar-container,.kui-toplayer-leftHeader,.kui-toplayer-right-area',
+    tencent: '.plugin_ctrl_txp_bottom,.plugin_ctrl_txp_gradient_bottom,.txp_progress_bar_container,.txp_progress,.txp_svg_play',
     youtube: '.ytp-chrome-top,.ytp-chrome-bottom,.ytp-gradient-top,.ytp-gradient-bottom,.ytp-bezel,.ytp-pause-overlay',
   };
   const danmakuLayers = {
@@ -19,6 +20,7 @@
     iqiyi: '#pcaBarrageContainer,#qyBarrageVue',
     youku: '#ykPlayer .barrage-container',
     tencent: '.thumbplayer-barrage,#magicdanmaku-iframe-wrapper,.hover-player__banner .danmu-box',
+    youtube: '.html5-video-player canvas#yt-danmaku-player-layer',
   };
   function restore(token) {
     if (!current || (token && current.token !== token)) return;
@@ -225,7 +227,12 @@
     const token = crypto.randomUUID();
     const style = document.createElement('style');
     const controls = playerControls[platform];
-    if (controls) style.textContent = `${controls} {visibility:hidden!important;}`;
+    if (controls) {
+      const properties = platform === 'tencent'
+        ? 'visibility:hidden!important;opacity:0!important;transition:none!important;'
+        : 'visibility:hidden!important;';
+      style.textContent = `${controls} {${properties}}`;
+    }
     const danmaku = settings.hideDanmaku && danmakuLayers[platform];
     if (danmaku) {
       style.textContent += `:is(${danmaku}),:is(${danmaku}) * {visibility:hidden!important;}`;
