@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { webcrypto } from 'node:crypto';
 import vm from 'node:vm';
 
-test('subtitle mask toggles and stays out of saved screenshots', async () => {
+test('capture restores subtitle masking and temporarily hides supported danmaku layers', async () => {
   const events = new Map();
   let rect = { left: 40, top: 60, right: 840, bottom: 510, x: 40, y: 60, width: 800, height: 450 };
   let tick;
@@ -134,6 +134,25 @@ test('subtitle mask toggles and stays out of saved screenshots', async () => {
   assert.match(document.documentElement.child.textContent, /ytp-chrome-bottom/);
   assert.doesNotMatch(document.documentElement.child.textContent, /caption|bpx-player/);
   await send({ type: 'restore', token: youtube.data.token });
+  for (const [platform, selector] of Object.entries({
+    bilibili: 'bpx-player-dm-wrap',
+    iqiyi: '#pcaBarrageContainer',
+    youku: '#ykPlayer .barrage-container',
+    tencent: '#magicdanmaku-iframe-wrapper',
+  })) {
+    const withDanmaku = await send({ type: 'prepare', platform, settings: { hideDanmaku: false } });
+    assert.ok(withDanmaku.ok);
+    assert.ok(!document.documentElement.child.textContent.includes(selector));
+    await send({ type: 'restore', token: withDanmaku.data.token });
+
+    const withoutDanmaku = await send({ type: 'prepare', platform, settings: { hideDanmaku: true } });
+    assert.ok(withoutDanmaku.ok);
+    assert.ok(document.documentElement.child.textContent.includes(selector));
+    assert.match(document.documentElement.child.textContent, /visibility:hidden!important/);
+    assert.doesNotMatch(document.documentElement.child.textContent, /pcaSubtitleContainer|caption-window/);
+    await send({ type: 'restore', token: withoutDanmaku.data.token });
+    assert.equal(document.documentElement.child, null);
+  }
   assert.equal((await send({ type: 'set-mask', active: false })).active, false);
   assert.equal(mask.parentElement, null);
   assert.equal((await send({ type: 'set-mask', active: true })).active, true);

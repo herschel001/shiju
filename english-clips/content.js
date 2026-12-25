@@ -14,7 +14,12 @@
     youku: '.kui-dashboard-bar-container,.kui-toplayer-leftHeader,.kui-toplayer-right-area',
     youtube: '.ytp-chrome-top,.ytp-chrome-bottom,.ytp-gradient-top,.ytp-gradient-bottom,.ytp-bezel,.ytp-pause-overlay',
   };
-  const bilibiliDanmaku = '.bpx-player-dm-wrap,.bilibili-player-video-danmaku,.bili-danmaku-x-dm';
+  const danmakuLayers = {
+    bilibili: '.bpx-player-dm-wrap,.bilibili-player-video-danmaku,.bili-danmaku-x-dm',
+    iqiyi: '#pcaBarrageContainer,#qyBarrageVue',
+    youku: '#ykPlayer .barrage-container',
+    tencent: '.thumbplayer-barrage,#magicdanmaku-iframe-wrapper,.hover-player__banner .danmu-box',
+  };
   function restore(token) {
     if (!current || (token && current.token !== token)) return;
     const previous = current;
@@ -221,8 +226,9 @@
     const style = document.createElement('style');
     const controls = playerControls[platform];
     if (controls) style.textContent = `${controls} {visibility:hidden!important;}`;
-    if (platform === 'bilibili' && settings.hideDanmaku) {
-      style.textContent += `${bilibiliDanmaku} {visibility:hidden!important;}`;
+    const danmaku = settings.hideDanmaku && danmakuLayers[platform];
+    if (danmaku) {
+      style.textContent += `:is(${danmaku}),:is(${danmaku}) * {visibility:hidden!important;}`;
     }
     document.documentElement.append(style);
     const resume = video.paused === false && typeof video.pause === 'function' && typeof video.play === 'function';
