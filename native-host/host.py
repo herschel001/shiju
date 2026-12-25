@@ -3,6 +3,7 @@
 
 import base64
 import binascii
+import fcntl
 import hashlib
 import json
 import os
@@ -206,6 +207,8 @@ def refresh_running_job(job):
 
 
 def recover_job(job):
+    if 'trashing' in job:
+        finish_trash(job)
     if job.get('status') == 'applying':
         rollback_moves(job)
         job.update(status='review', applied=[])
@@ -375,8 +378,67 @@ def run_organize_job(job_id, binary):
     write_job(job)
 
 
+def finish_trash(job):
+    name = job['trashing']
+    source = job_directory(job) / name
+    try:
+        source.lstat()
+        removed = False
+    except FileNotFoundError:
+        removed = True
+    if removed:
+        job['files'] = [item for item in job['files'] if item['name'] != name]
+        job['suggestions'] = [item for item in job['suggestions'] if item['source'] != name]
+    del job['trashing']
+    write_job(job)
+    return removed
+
+
+def move_to_trash(source):
+    script = (
+        'use framework "Foundation"\n'
+        'on run argv\n'
+        "set url to current application's NSURL's fileURLWithPath:(item 1 of argv)\n"
+        "set manager to current application's NSFileManager's defaultManager()\n"
+        "set {moved, moveError} to manager's trashItemAtURL:url resultingItemURL:(missing value) |error|:(reference)\n"
+        'if not moved then error "Unable to move file to Trash"\n'
+        'end run'
+    )
+    subprocess.run(['/usr/bin/osascript', '-e', script, str(source)], capture_output=True,
+                   check=True, timeout=20)
+
+
+def organize_trash(message):
+    job = read_job(message.get('id'))
+    if job.get('status') != 'review':
+        raise ValueError('请在检查命名建议时删除截图。')
+    if 'trashing' in job:
+        finish_trash(job)
+    name = message.get('name')
+    if not isinstance(name, str) or not FILENAME.fullmatch(name) or not CAPTURE_NAME.fullmatch(name):
+        raise ValueError('截图不属于当前整理任务。')
+    files = {item['name']: item['sha256'] for item in job['files']}
+    if name not in files:
+        raise ValueError('截图不属于当前整理任务。')
+    source = job_directory(job) / name
+    if source.is_symlink() or not source.is_file() or file_hash(source) != files[name]:
+        raise ValueError('截图已变化，请重新生成命名建议。')
+    job['trashing'] = name
+    write_job(job)
+    try:
+        move_to_trash(source)
+    except (OSError, subprocess.SubprocessError):
+        # 宿主可能在系统操作完成后才收到超时或错误，以原文件是否还存在为准。
+        pass
+    if not finish_trash(job):
+        raise ValueError('无法将截图移到废纸篓，请检查文件夹权限后重试。')
+    return {'ok': True, 'job': public_job(job)}
+
+
 def organize_apply(message):
     job = read_job(message.get('id'))
+    if 'trashing' in job:
+        finish_trash(job)
     if job.get('status') != 'review':
         raise ValueError('命名建议尚未准备好，无法改名。')
     directory = job_directory(job)
@@ -564,16 +626,17 @@ def handle_message(message):
         return use_save_folder_for_organizing()
     if action == 'organize-groups':
         return organize_groups()
-    if action == 'organize-start':
-        return organize_start(message)
-    if action == 'organize-status':
-        return organize_status(message)
     if action == 'organize-thumbnail':
         return organize_thumbnail(message)
-    if action == 'organize-apply':
-        return organize_apply(message)
-    if action == 'organize-undo':
-        return organize_undo(message)
+    job_actions = {'organize-start': organize_start, 'organize-status': organize_status,
+                   'organize-trash': organize_trash, 'organize-apply': organize_apply,
+                   'organize-undo': organize_undo}
+    if isinstance(action, str) and action in job_actions:
+        JOB_PATH.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        # 每条浏览器消息会启动独立宿主进程。串行处理任务状态和文件操作。
+        with JOB_PATH.with_suffix('.lock').open('a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            return job_actions[action](message)
     if action == 'save':
         return save_image(message)
     raise ValueError('不支持的操作。')

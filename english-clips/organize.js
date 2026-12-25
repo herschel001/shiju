@@ -4,6 +4,7 @@ const $ = id => document.getElementById(id);
 let currentJob = null;
 let timer = null;
 let hasFiles = false;
+let reviewBusy = false;
 
 function status(message, error = false) {
   $('progress').textContent = message;
@@ -55,11 +56,43 @@ function openPreview(image, suggestion, phrase) {
   $('image-preview').showModal();
 }
 
+function updateReviewCount(job) {
+  $('review-count').textContent = `${job.suggestions.length} 张 · ${job.directory}`;
+  $('empty-review').hidden = job.suggestions.length > 0 || job.status !== 'review';
+  $('apply').hidden = job.suggestions.length === 0 || job.status === 'applied';
+}
+
+async function trashSuggestion(job, row, feedback) {
+  if (reviewBusy || currentJob?.id !== job.id) return;
+  const name = row.dataset.source;
+  if (!window.confirm(`将这张截图移到废纸篓？\n\n${job.directory}/${name}`)) return;
+  const unavailable = ['start', 'folder', 'reset-folder', 'apply'];
+  const previous = unavailable.map(id => $(id).disabled);
+  for (const id of unavailable) $(id).disabled = true;
+  reviewBusy = true;
+  $('suggestions').inert = true;
+  feedback.textContent = '';
+  try {
+    currentJob = (await nativeRequest('organize-trash', { id: job.id, name })).job;
+    row.remove();
+    updateReviewCount(currentJob);
+    status('截图已移到废纸篓。');
+    try { await refreshFolder(); }
+    catch (error) { status(error.message, true); }
+  } catch (error) {
+    feedback.textContent = error.message;
+  } finally {
+    unavailable.forEach((id, index) => { $(id).disabled = previous[index]; });
+    $('start').disabled = !hasFiles;
+    $('suggestions').inert = false;
+    reviewBusy = false;
+  }
+}
+
 function renderSuggestions(job) {
   $('review').hidden = false;
   $('suggestions').replaceChildren();
-  $('review-count').textContent = `${job.suggestions.length} 张 · ${job.directory}`;
-  $('apply').hidden = job.status === 'applied';
+  updateReviewCount(job);
   $('undo').hidden = job.status !== 'applied';
   $('suggestions').hidden = job.status === 'applied';
   if (job.status === 'applied') return;
@@ -99,7 +132,19 @@ function renderSuggestions(job) {
     const label = document.createElement('label');
     label.className = 'suggestion-check';
     label.append(check, document.createTextNode('使用此名称'));
-    details.append(oldName, subtitle, input, proposed, label);
+    const actions = document.createElement('div');
+    actions.className = 'suggestion-actions';
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'text-button suggestion-delete';
+    remove.textContent = '删除截图';
+    remove.setAttribute('aria-label', `删除截图：${suggestion.source}`);
+    const feedback = document.createElement('small');
+    feedback.className = 'delete-error error';
+    feedback.setAttribute('role', 'status');
+    remove.addEventListener('click', () => trashSuggestion(job, row, feedback));
+    actions.append(label, remove);
+    details.append(oldName, subtitle, input, proposed, actions, feedback);
     row.append(preview, details);
     row.dataset.source = suggestion.source;
     $('suggestions').append(row);
@@ -177,16 +222,21 @@ $('start').addEventListener('click', async () => {
 });
 
 $('apply').addEventListener('click', async () => {
+  if (reviewBusy) return;
   const choices = [...$('suggestions').children].filter(row => row.querySelector('input[type="checkbox"]').checked)
     .map(row => ({ source: row.dataset.source, phrase: row.querySelector('input[type="text"]').value }));
   $('apply').disabled = true;
+  reviewBusy = true;
   try {
     const result = await nativeRequest('organize-apply', { id: currentJob.id, choices });
     status(`已改名 ${result.count} 张，可撤销。`);
     await poll();
     await refreshFolder();
   } catch (error) { status(error.message, true); }
-  finally { $('apply').disabled = false; }
+  finally {
+    reviewBusy = false;
+    $('apply').disabled = false;
+  }
 });
 
 $('undo').addEventListener('click', async () => {

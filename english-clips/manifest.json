@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "拾句 · B站英语截图",
-  "version": "1.5.3",
-  "description": "用快捷键收藏 B 站视频里的英语表达，保留字幕，本地压缩并保存到文件夹。",
+  "name": "拾句 · 视频平台英语学习工具",
+  "version": "1.6.0",
+  "description": "在 B 站、爱奇艺、优酷、腾讯视频和 YouTube 收藏视频画面与字幕，练习听力和跟读。",
   "minimum_chrome_version": "122",
   "permissions": ["activeTab", "scripting", "storage", "downloads", "nativeMessaging"],
   "icons": { "16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png", "128": "icons/icon-128.png" },
@@ -12,17 +12,17 @@
   "commands": {
     "capture": {
       "suggested_key": { "default": "Ctrl+Shift+Y", "mac": "Command+Shift+Y" },
-      "description": "收藏当前 B 站视频画面（含字幕）"
+      "description": "收藏当前视频画面（含字幕）"
     },
     "toggle-mask": {
       "suggested_key": { "default": "Ctrl+Shift+U", "mac": "Command+Shift+U" },
-      "description": "遮挡或取消遮挡当前 B 站视频字幕"
+      "description": "遮挡或取消遮挡当前视频字幕"
     },
     "mask-on": {
-      "description": "遮挡当前 B 站视频字幕"
+      "description": "遮挡当前视频字幕"
     },
     "mask-off": {
-      "description": "取消遮挡当前 B 站视频字幕"
+      "description": "取消遮挡当前视频字幕"
     }
   }
 }

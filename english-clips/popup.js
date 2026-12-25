@@ -28,7 +28,7 @@ async function refresh() {
     }
     catch { $('destination').textContent = '本地辅助程序未连接'; }
   } else $('destination').textContent = `下载 / ${config.folder}`;
-  $('status').textContent = !config.enabled ? '已暂停，开启后可继续收藏。' : lastResult ? `${lastResult.ok ? '上次收藏：' : '上次未保存：'}${lastResult.message}` : '打开 B 站视频，即可开始收藏。';
+  $('status').textContent = !config.enabled ? '已暂停，开启后可继续收藏。' : lastResult ? `${lastResult.ok ? '上次收藏：' : '上次未保存：'}${lastResult.message}` : '打开支持的视频平台，即可开始收藏。';
   $('status').classList.toggle('error', Boolean(config.enabled && lastResult && !lastResult.ok));
 }
 $('enabled').addEventListener('change', async () => {

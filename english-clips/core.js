@@ -18,9 +18,21 @@ export function sanitizeFolder(value) {
   return result || '英语截图';
 }
 
-export function isBilibili(url) {
-  try { const parsed = new URL(url); return parsed.protocol === 'https:' && (parsed.hostname === 'bilibili.com' || parsed.hostname.endsWith('.bilibili.com')); }
-  catch { return false; }
+const VIDEO_PLATFORMS = {
+  bilibili: 'bilibili.com',
+  iqiyi: 'iqiyi.com',
+  youku: 'youku.com',
+  tencent: 'v.qq.com',
+  youtube: 'youtube.com',
+};
+
+export function videoPlatform(url) {
+  try {
+    const { protocol, hostname } = new URL(url);
+    if (protocol !== 'https:') return null;
+    return Object.entries(VIDEO_PLATFORMS)
+      .find(([, domain]) => hostname === domain || hostname.endsWith(`.${domain}`))?.[0] ?? null;
+  } catch { return null; }
 }
 
 export function timestamp(seconds) {
@@ -29,7 +41,7 @@ export function timestamp(seconds) {
 }
 
 export function makeFilename(title, seconds, date = new Date(), suffix = crypto.randomUUID().slice(0, 8)) {
-  const safe = String(title || 'B站视频').replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').replace(/\s+/g, ' ').trim().replace(/[. ]+$/g, '').slice(0, 70) || 'B站视频';
+  const safe = String(title || '视频').replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').replace(/\s+/g, ' ').trim().replace(/[. ]+$/g, '').slice(0, 70) || '视频';
   const pad = n => String(n).padStart(2, '0');
   const day = `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}`;
   const clock = `${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;

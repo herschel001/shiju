@@ -119,12 +119,21 @@ test('subtitle mask toggles and stays out of saved screenshots', async () => {
   assert.equal(defaultMenuPrevented, true);
   assert.equal(body.child.textContent, '关闭遮挡');
 
-  const prepared = await send({ type: 'prepare', settings: { hideDanmaku: false } });
+  const prepared = await send({ type: 'prepare', platform: 'bilibili', settings: { hideDanmaku: false } });
   assert.equal(prepared.ok, true);
   assert.equal(body.child, mask);
   assert.equal(mask.style.visibility, 'hidden');
+  assert.equal(prepared.data.title, '英语视频');
+  assert.match(document.documentElement.child.textContent, /bpx-player-control-wrap/);
+  assert.doesNotMatch(document.documentElement.child.textContent, /bpx-player-dm-wrap/);
   await send({ type: 'restore', token: prepared.data.token });
   assert.equal(mask.style.visibility, 'visible');
+  document.title = 'English lesson - YouTube';
+  const youtube = await send({ type: 'prepare', platform: 'youtube', settings: { hideDanmaku: true } });
+  assert.equal(youtube.data.title, 'English lesson');
+  assert.match(document.documentElement.child.textContent, /ytp-chrome-bottom/);
+  assert.doesNotMatch(document.documentElement.child.textContent, /caption|bpx-player/);
+  await send({ type: 'restore', token: youtube.data.token });
   assert.equal((await send({ type: 'set-mask', active: false })).active, false);
   assert.equal(mask.parentElement, null);
   assert.equal((await send({ type: 'set-mask', active: true })).active, true);

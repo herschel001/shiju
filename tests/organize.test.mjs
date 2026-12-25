@@ -64,11 +64,16 @@ test('organizer chooses a folder without changing the capture folder', async () 
   assert.deepEqual(actions, ['organize-folder', 'organize-status', 'organize-choose-folder', 'organize-use-save-folder']);
 });
 
-test('clicking a suggestion thumbnail opens and closes the full image preview', async () => {
+test('review previews and trashes individual screenshots while keeping other edits', async () => {
   const elements = new Map();
-  const createElement = () => ({
+  const createElement = tag => ({
+    tag,
     children: [], handlers: {}, dataset: {}, disabled: false,
-    append(...children) { this.children.push(...children); },
+    append(...children) {
+      this.children.push(...children);
+      for (const child of children) if (typeof child === 'object') child.parent = this;
+    },
+    remove() { this.parent.children.splice(this.parent.children.indexOf(this), 1); },
     replaceChildren() { this.children = []; },
     addEventListener(type, handler) { this.handlers[type] = handler; },
     setAttribute() {},
@@ -81,14 +86,35 @@ test('clicking a suggestion thumbnail opens and closes the full image preview', 
   };
   const code = readFileSync(new URL('../english-clips/organize.js', import.meta.url), 'utf8')
     .replace(/^import .*;\n/gm, '').split('async function poll')[0];
+  const job = { id: 'job', status: 'review', directory: '/tmp/screenshots', suggestions: [
+    { source: '剧集_00-12-35_20260929-120000_abcd1234.jpg', subtitle: 'I can lift you up today.',
+      phrase: 'lift you up', confidence: 'high' },
+    { source: '剧集_00-12-36_20260929-120000_abcd1235.jpg', confidence: 'low' },
+  ] };
+  let confirmed = false;
+  let fail = true;
+  const trashed = [];
   const context = {
+    job,
     document: { getElementById: element, createElement, createTextNode: text => text },
-    nativeRequest: async () => ({ data: 'abc123' }),
+    window: { confirm: message => {
+      assert.ok(message.includes(job.directory));
+      return confirmed;
+    } },
+    nativeRequest: async (action, details) => {
+      if (action === 'organize-thumbnail') return { data: 'abc123' };
+      if (action === 'organize-trash') {
+        assert.equal(details.id, job.id);
+        trashed.push(details.name);
+        if (fail) throw new Error('无法移动');
+        return { job: { ...job, suggestions: job.suggestions.filter(item => item.source !== details.name) } };
+      }
+      assert.equal(action, 'organize-folder');
+      return { directory: job.directory, count: 1 };
+    },
   };
   vm.runInNewContext(code, context);
-  vm.runInNewContext(`renderSuggestions({ id: 'job', status: 'review', directory: '/tmp/screenshots',
-    suggestions: [{ source: '剧集_00-12-35_20260929-120000_abcd1234.jpg',
-    subtitle: 'I can lift you up today.', phrase: 'lift you up', confidence: 'high' }] })`, context);
+  vm.runInNewContext('currentJob = job; renderSuggestions(job)', context);
   await new Promise(resolve => setImmediate(resolve));
 
   const thumbnail = element('suggestions').children[0].children[0];
@@ -100,4 +126,22 @@ test('clicking a suggestion thumbnail opens and closes the full image preview', 
   assert.match(element('preview-suggested').textContent, /lift you up_00-12-35\.jpg/);
   element('close-preview').handlers.click();
   assert.equal(element('image-preview').open, false);
+
+  const [keep, discard] = element('suggestions').children;
+  const edited = keep.children[1].children.find(child => child.type === 'text');
+  edited.value = 'I can lift you up';
+  const controls = discard.children[1].children.find(child => child.className === 'suggestion-actions');
+  const remove = controls.children.find(child => child.tag === 'button');
+  await remove.handlers.click();
+  assert.deepEqual(trashed, []);
+  confirmed = true;
+  await remove.handlers.click();
+  assert.equal(discard.children[1].children.at(-1).textContent, '无法移动');
+  assert.equal(element('suggestions').children.length, 2);
+  fail = false;
+  await remove.handlers.click();
+  assert.deepEqual(trashed, [job.suggestions[1].source, job.suggestions[1].source]);
+  assert.deepEqual(element('suggestions').children, [keep]);
+  assert.equal(edited.value, 'I can lift you up');
+  assert.match(element('review-count').textContent, /^1 张/);
 });

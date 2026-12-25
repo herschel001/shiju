@@ -154,6 +154,74 @@ class NativeHostTests(unittest.TestCase):
         self.assertFalse(reset['custom'])
         self.assertEqual(HOST.job_directory(HOST.read_job(job['id'])), selected.resolve())
 
+    def test_organize_trash_removes_review_entry_and_keeps_other_suggestions(self):
+        HOST.store_directory(self.directory)
+        discard = self.directory / '第一集_00-12-35_20260929-120000_abcd1234.jpg'
+        keep = self.directory / '第一集_00-12-36_20260929-120000_abcd1235.jpg'
+        discard.write_bytes(b'unwanted')
+        keep.write_bytes(b'keep')
+        job = {'id': 'd' * 32, 'status': 'review', 'directory': str(self.directory.resolve()),
+               'files': [{'name': path.name, 'sha256': HOST.file_hash(path)} for path in (discard, keep)],
+               'suggestions': [{'source': discard.name, 'subtitle': ''},
+                               {'source': keep.name, 'subtitle': 'A while ago.'}]}
+        HOST.write_job(job)
+        request = {'action': 'organize-trash', 'id': job['id'], 'name': discard.name}
+        with patch.object(HOST, 'move_to_trash', side_effect=PermissionError):
+            with self.assertRaisesRegex(ValueError, '废纸篓'):
+                HOST.handle_message(request)
+        self.assertTrue(discard.is_file())
+        self.assertNotIn('trashing', HOST.read_job(job['id']))
+
+        with patch.object(HOST, 'move_to_trash', side_effect=lambda path: path.unlink()) as trash:
+            updated = HOST.handle_message(request)['job']
+            trash.assert_called_once_with(discard.resolve())
+        self.assertEqual([item['name'] for item in updated['files']], [keep.name])
+        self.assertEqual([item['source'] for item in updated['suggestions']], [keep.name])
+        self.assertEqual(HOST.handle_message({'action': 'organize-folder'})['count'], 1)
+        with self.assertRaisesRegex(ValueError, '不属于'):
+            HOST.handle_message(request)
+        HOST.handle_message({'action': 'organize-apply', 'id': job['id'],
+                             'choices': [{'source': keep.name, 'phrase': 'a while ago'}]})
+        HOST.handle_message({'action': 'organize-undo', 'id': job['id']})
+        self.assertTrue(keep.is_file())
+        self.assertFalse(discard.exists())
+
+    def test_organize_trash_rejects_unknown_changed_and_symlinked_files(self):
+        source = self.directory / '第一集_00-12-35_20260929-120000_abcd1234.jpg'
+        source.write_bytes(b'original')
+        outside = self.directory.parent / source.name
+        outside.write_bytes(b'original')
+        job = {'id': 'e' * 32, 'status': 'review', 'directory': str(self.directory.resolve()),
+               'files': [{'name': source.name, 'sha256': HOST.file_hash(source)}],
+               'suggestions': [{'source': source.name}]}
+        HOST.write_job(job)
+        request = {'action': 'organize-trash', 'id': job['id'], 'name': source.name}
+        with patch.object(HOST, 'move_to_trash') as trash:
+            with self.assertRaisesRegex(ValueError, '不属于'):
+                HOST.handle_message({**request, 'name': '../' + source.name})
+            source.write_bytes(b'changed')
+            with self.assertRaisesRegex(ValueError, '已变化'):
+                HOST.handle_message(request)
+            source.unlink()
+            source.symlink_to(outside)
+            with self.assertRaisesRegex(ValueError, '已变化'):
+                HOST.handle_message(request)
+            trash.assert_not_called()
+        self.assertEqual(outside.read_bytes(), b'original')
+
+    def test_organize_recovers_review_after_interrupted_trash(self):
+        source = self.directory / '第一集_00-12-35_20260929-120000_abcd1234.jpg'
+        source.write_bytes(b'original')
+        job = {'id': 'f' * 32, 'status': 'review', 'directory': str(self.directory.resolve()),
+               'files': [{'name': source.name, 'sha256': HOST.file_hash(source)}],
+               'suggestions': [{'source': source.name}], 'trashing': source.name}
+        HOST.write_job(job)
+        source.unlink()
+        result = HOST.handle_message({'action': 'organize-status', 'id': job['id']})['job']
+        self.assertEqual(result['suggestions'], [])
+        self.assertEqual(result['files'], [])
+        self.assertNotIn('trashing', HOST.read_job(job['id']))
+
     def test_organize_rejects_changed_files_and_name_collisions(self):
         HOST.store_directory(self.directory)
         filename = '第一集_00-12-35_20260929-120000_abcd1234.jpg'

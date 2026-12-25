@@ -3,6 +3,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
+test('capture button and status are in the shortcut card above the subtitle controls', () => {
+  const html = readFileSync(new URL('../english-clips/popup.html', import.meta.url), 'utf8');
+  const [shortcut] = html.split('<div class="mask-card">');
+  assert.match(shortcut, /class="shortcut-card"[\s\S]*id="capture"[^>]*>点击收藏当前画面[\s\S]*id="status"/);
+  assert.equal((html.match(/id="capture"/g) || []).length, 1);
+});
+
 test('subtitle switch keeps popup open and remains usable after each change', async () => {
   const handlers = new Map();
   const elements = new Map();

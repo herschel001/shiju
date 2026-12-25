@@ -1,10 +1,17 @@
-import { settingsWithDefaults, PRESETS, isBilibili, cropGeometry, makeFilename, formatBytes } from './core.js';
+import { settingsWithDefaults, PRESETS, videoPlatform, cropGeometry, makeFilename, formatBytes } from './core.js';
 import { writableDirectory, writeImage } from './directory.js';
 import { nativeStatus, saveNativeImage } from './native.js';
 
 let busy = false;
 let lastCaptureAt = 0;
 const pageMessage = (tabId, message) => chrome.tabs.sendMessage(tabId, { ...message, target: 'english-clips-page' });
+
+async function currentTab(tab) {
+  // 首次快捷键回调可能缺少 URL；取得临时授权后重新读取同一标签页。
+  if (Number.isInteger(tab?.id)) return chrome.tabs.get(tab.id);
+  const [active] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  return active;
+}
 
 async function blobDataUrl(blob) {
   const bytes = new Uint8Array(await blob.arrayBuffer());
@@ -48,7 +55,9 @@ export async function capture(tab, { delay = 0 } = {}) {
   busy = true;
   let meta;
   try {
-    if (!tab?.id || !isBilibili(tab.url)) throw new Error('请在 B 站视频页面使用拾句快捷键。');
+    tab = await currentTab(tab);
+    const platform = videoPlatform(tab?.url);
+    if (!tab?.id || !platform) throw new Error('请打开拾句支持的视频平台再截图。');
     const { settings } = await chrome.storage.local.get('settings');
     const config = settingsWithDefaults(settings);
     if (!config.enabled) throw new Error('拾句已暂停，请点击扩展图标重新开启。');
@@ -57,7 +66,7 @@ export async function capture(tab, { delay = 0 } = {}) {
     if (config.destination === 'native') await nativeStatus();
     if (delay) await new Promise(resolve => setTimeout(resolve, delay));
     await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content.js'] });
-    const prepared = await pageMessage(tab.id, { type: 'prepare', settings: config });
+    const prepared = await pageMessage(tab.id, { type: 'prepare', settings: config, platform });
     if (!prepared?.ok) throw new Error(prepared?.error || '无法读取播放器。');
     meta = prepared.data;
     // Reject partially visible videos before asking Chrome to capture the tab.
@@ -105,7 +114,8 @@ export async function capture(tab, { delay = 0 } = {}) {
 }
 
 async function maskMessage(tab, type, active) {
-  if (!tab?.id || !isBilibili(tab.url)) throw new Error('请先打开 B 站视频页面。');
+  tab = await currentTab(tab);
+  if (!tab?.id || !videoPlatform(tab.url)) throw new Error('请先打开拾句支持的视频平台。');
   await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content.js'] });
   const result = await pageMessage(tab.id, { type, active });
   if (!result?.ok) throw new Error(result?.error || '无法切换字幕遮挡。');
@@ -114,8 +124,7 @@ async function maskMessage(tab, type, active) {
 
 chrome.commands.onCommand.addListener((command, tab) => {
   if (command === 'capture') {
-    if (tab) void capture(tab);
-    else chrome.tabs.query({ active: true, lastFocusedWindow: true }).then(([active]) => capture(active));
+    void capture(tab);
   }
   if (['toggle-mask', 'mask-on', 'mask-off'].includes(command)) {
     const toggle = active => maskMessage(active, command === 'toggle-mask' ? 'toggle-mask' : 'set-mask', command === 'mask-on').then(result => feedback(active.id, result.active ? '字幕已遮挡' : '字幕已显示')).catch(error => feedback(active?.id, error.message, true));

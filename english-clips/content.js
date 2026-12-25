@@ -9,6 +9,12 @@
   let maskLayout = null;
   let maskDrag = null;
   let maskMenu = null;
+  const playerControls = {
+    bilibili: '.bpx-player-control-wrap,.bpx-player-top-wrap,.bpx-player-toast-wrap,.bpx-player-state-wrap,.bpx-player-progress,.bilibili-player-video-control-wrap,.bilibili-player-video-top',
+    youku: '.kui-dashboard-bar-container,.kui-toplayer-leftHeader,.kui-toplayer-right-area',
+    youtube: '.ytp-chrome-top,.ytp-chrome-bottom,.ytp-gradient-top,.ytp-gradient-bottom,.ytp-bezel,.ytp-pause-overlay',
+  };
+  const bilibiliDanmaku = '.bpx-player-dm-wrap,.bilibili-player-video-danmaku,.bili-danmaku-x-dm';
   function restore(token) {
     if (!current || (token && current.token !== token)) return;
     const previous = current;
@@ -157,7 +163,7 @@
     document.addEventListener('keydown', dismissMaskMenu, true);
   }
   function setMask(active) {
-    if (active && !videoElement()) throw new Error('没有找到可见的 B 站视频，请先打开视频页面。');
+    if (active && !videoElement()) throw new Error('没有找到可见的视频，请先打开播放器。');
     maskActive = active;
     if (active) {
       if (!subtitleMask) {
@@ -202,19 +208,22 @@
     }
     return { ok: true, active: maskActive };
   }
-  async function prepare(settings) {
+  async function prepare(settings, platform) {
     restore();
     toast?.remove();
     closeMaskMenu();
     if (document.pictureInPictureElement) throw new Error('请先退出画中画，再在网页播放器里截图。');
     if (visualViewport && (Math.abs(visualViewport.scale - 1) > 0.01 || Math.abs(visualViewport.offsetLeft) > 1 || Math.abs(visualViewport.offsetTop) > 1)) throw new Error('请先退出触控板放大状态，再截图。');
     const video = videoElement();
-    if (!video) throw new Error('没有找到可见的 B 站视频。请先打开视频并播放，再截图。');
+    if (!video) throw new Error('没有找到可见的视频。请先打开视频并播放，再截图。');
     if ('readyState' in video && video.readyState < 2) throw new Error('视频还在加载，请等画面出现后再截图。');
     const token = crypto.randomUUID();
     const style = document.createElement('style');
-    style.textContent = '.bpx-player-control-wrap,.bpx-player-top-wrap,.bpx-player-toast-wrap,.bpx-player-state-wrap,.bpx-player-progress,.bilibili-player-video-control-wrap,.bilibili-player-video-top {visibility:hidden!important;}';
-    if (settings.hideDanmaku) style.textContent += '.bpx-player-dm-wrap,.bilibili-player-video-danmaku,.bili-danmaku-x-dm {visibility:hidden!important;}';
+    const controls = playerControls[platform];
+    if (controls) style.textContent = `${controls} {visibility:hidden!important;}`;
+    if (platform === 'bilibili' && settings.hideDanmaku) {
+      style.textContent += `${bilibiliDanmaku} {visibility:hidden!important;}`;
+    }
     document.documentElement.append(style);
     const resume = video.paused === false && typeof video.pause === 'function' && typeof video.play === 'function';
     current = { token, video, style, resume, timer: setTimeout(() => restore(token), 5000) };
@@ -222,7 +231,8 @@
     if (subtitleMask) subtitleMask.style.visibility = 'hidden';
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const rect = video.getBoundingClientRect();
-    const meta = { token, rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height }, viewport: { width: innerWidth, height: innerHeight }, title: document.title.replace(/_哔哩哔哩.*$/, ''), time: Number(video.currentTime) || 0, url: location.href };
+    const title = document.title.replace(/_哔哩哔哩.*$| - YouTube$/i, '');
+    const meta = { token, rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height }, viewport: { width: innerWidth, height: innerHeight }, title, time: Number(video.currentTime) || 0, url: location.href };
     current.meta = meta;
     return meta;
   }
@@ -235,7 +245,7 @@
   chrome.runtime.onMessage.addListener((message, _sender, respond) => {
     if (message.target !== 'english-clips-page') return;
     if (message.type === 'prepare') {
-      prepare(message.settings).then(data => respond({ ok: true, data })).catch(error => { restore(); respond({ ok: false, error: error.message }); });
+      prepare(message.settings, message.platform).then(data => respond({ ok: true, data })).catch(error => { restore(); respond({ ok: false, error: error.message }); });
       return true;
     }
     if (message.type === 'validate') respond({ ok: validate(message.token) });
